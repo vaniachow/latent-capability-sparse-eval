@@ -25,7 +25,7 @@ Runs three estimators (1PL, 2PL, MC) on a small 30×50 synthetic matrix at ρ=0.
 bash scripts/reproduce_all.sh
 ```
 
-Expected runtime: ~30–60 min on CPU.  Runs the full synthetic grid (225 runs), active-selection experiment, and Metabench ARC (needs the Zenodo data, see below). The sparsified ARC grid is separate because Hybrid alone takes roughly 18 CPU-hours.
+Expected runtime: ~30–60 min on CPU.  Runs the full synthetic grid (225 runs), active-selection experiment, and Metabench ARC (needs the Zenodo data, see below). The sparsified ARC grid is run separately; Hybrid dominates it (about 1 CPU-hour on an Apple M5 Pro with one BLAS thread per worker, 18 on the original machine). Set `OMP_NUM_THREADS=1` when running workers in parallel.
 
 ## Repo structure
 
