@@ -3,9 +3,12 @@
 Usage:
     python -m src.main --experiment quickstart
     python -m src.main --experiment synthetic
-    python -m src.main --experiment metabench
+    python -m src.main --experiment metabench             # ARC from Zenodo (paper)
+    python -m src.main --experiment metabench_sparsified  # sparsified ARC (paper)
+    python -m src.main --experiment metabench_hf          # HuggingFace variant
     python -m src.main --experiment active
     python -m src.main --experiment figures
+    python -m src.main --experiment numbers               # rewrite numbers.md
 """
 
 from __future__ import annotations
@@ -76,11 +79,35 @@ def run_active() -> None:
 
 
 def run_metabench() -> None:
-    """Run the Metabench experiment."""
+    """Run the fully observed ARC experiment on the Zenodo data."""
+    from .experiments.run_metabench_zenodo import run_metabench_zenodo
+
+    df = run_metabench_zenodo()
+    logger.info("Metabench ARC: %d rows", len(df))
+
+
+def run_metabench_sparsified() -> None:
+    """Run the sparsified ARC grid."""
+    from .experiments.run_metabench_sparsified import run_full_grid
+
+    df = run_full_grid()
+    logger.info("Sparsified ARC: %d rows", len(df))
+
+
+def run_metabench_hf() -> None:
+    """Run the HuggingFace Metabench experiment (not used in the paper)."""
     from .experiments.run_metabench import run_metabench as _run
 
     df = _run()
     logger.info("Metabench: %d estimators evaluated", len(df))
+
+
+def run_numbers() -> None:
+    """Rewrite numbers.md from cached results."""
+    from .summarize import write_numbers
+
+    write_numbers()
+    logger.info("numbers.md written.")
 
 
 def run_figures() -> None:
@@ -91,6 +118,8 @@ def run_figures() -> None:
         fig_item_rmse,
         fig_kendall_tau,
         fig_metabench,
+        fig_metabench_sparsified_nll,
+        fig_metabench_sparsified_tau,
         fig_nll_ece,
     )
 
@@ -114,17 +143,27 @@ def run_figures() -> None:
         fig_active_learning(pd.read_parquet(active_path))
         logger.info("Active figure generated.")
 
-    mb_path = Path("results/metabench/metabench_results.parquet")
+    mb_path = Path("results/metabench/arc_results.parquet")
     if mb_path.exists():
         fig_metabench(pd.read_parquet(mb_path))
         logger.info("Metabench figure generated.")
+
+    sp_path = Path("results/metabench_sparsified/arc_grid.parquet")
+    if sp_path.exists():
+        df = pd.read_parquet(sp_path)
+        fig_metabench_sparsified_nll(df)
+        fig_metabench_sparsified_tau(df)
+        logger.info("Sparsified ARC figures generated.")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Latent capability estimation experiments")
     parser.add_argument(
         "--experiment",
-        choices=["quickstart", "synthetic", "metabench", "active", "figures"],
+        choices=[
+            "quickstart", "synthetic", "active", "metabench",
+            "metabench_sparsified", "metabench_hf", "figures", "numbers",
+        ],
         required=True,
         help="Which experiment to run.",
     )
@@ -134,6 +173,9 @@ def main() -> None:
         "quickstart": run_quickstart,
         "synthetic": run_synthetic,
         "metabench": run_metabench,
+        "metabench_sparsified": run_metabench_sparsified,
+        "metabench_hf": run_metabench_hf,
+        "numbers": run_numbers,
         "active": run_active,
         "figures": run_figures,
     }

@@ -94,6 +94,29 @@ class Estimator(abc.ABC):
         """
         return None
 
+    def ranking_scores(self) -> np.ndarray:
+        """One score per model, higher = more able, shape (n_models,).
+
+        A scalar theta is already ordered.  A multidimensional theta is only
+        identified up to an invertible linear map (including sign flips), so
+        no projection of it has a meaningful direction.  Those models are
+        ranked by mean predicted P(correct) over all items instead, which is
+        invariant to that map.
+        """
+        if self.theta.ndim == 1:
+            return self.theta
+        return self.predict_proba().mean(axis=1)
+
+    def difficulties(self) -> np.ndarray:
+        """Item difficulty: the ability at which P(correct) = 0.5, (n_items,).
+
+        1PL/2PL/Hybrid fit a(θ − b), so this is b.  MIRT fits aᵀθ − β, so it is
+        the multidimensional difficulty β / ||a||.
+        """
+        if self.a.ndim == 1:
+            return self.b
+        return self.b / np.linalg.norm(self.a, axis=1)
+
     # ------------------------------------------------------------------
     # Properties
     # ------------------------------------------------------------------

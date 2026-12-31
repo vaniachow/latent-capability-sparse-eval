@@ -25,7 +25,7 @@ Runs three estimators (1PL, 2PL, MC) on a small 30×50 synthetic matrix at ρ=0.
 bash scripts/reproduce_all.sh
 ```
 
-Expected runtime: ~30–60 min on CPU.  Runs the full synthetic grid (225 runs), active-selection experiment, and Metabench (requires internet for HuggingFace download).
+Expected runtime: ~30–60 min on CPU.  Runs the full synthetic grid (225 runs), active-selection experiment, and Metabench ARC (needs the Zenodo data, see below). The sparsified ARC grid is separate because Hybrid alone takes roughly 18 CPU-hours.
 
 ## Repo structure
 
@@ -47,14 +47,17 @@ src/
     random.py             # Uniform random acquisition
     fisher.py             # Fisher-information acquisition
   metrics/
-    recovery.py           # Ability RMSE (Procrustes for MIRT), item-param RMSE
+    recovery.py           # Ability RMSE, item-param RMSE
     calibration.py        # NLL, Brier, ECE (15 bins), reliability diagrams
     ranking.py            # Kendall τ, Spearman ρ, 200-resample bootstrap CIs
   experiments/
     run_synthetic.py      # Full synthetic grid
-    run_metabench.py      # Metabench experiment
+    run_metabench_zenodo.py      # Fully observed ARC (paper)
+    run_metabench_sparsified.py  # Sparsified ARC grid (paper)
+    run_metabench.py      # HuggingFace variant (not in paper)
     run_active.py         # Active selection experiment
   viz/figures.py          # Paper-ready figure generation (PDF + PNG)
+  summarize.py            # Regenerates numbers.md from results/
   main.py                 # CLI entry point
 configs/                  # Hydra-style YAML configs
 scripts/
@@ -67,7 +70,7 @@ tests/                    # pytest suite
 
 ### Synthetic (primary)
 
-Grid: {ρ=0.1, 0.3, 0.5} × {MCAR, MAR-topic, MNAR-ability} × {1PL, 2PL, MIRT, MC, Hybrid} × 5 seeds = **225 runs**.
+Grid: {ρ=0.1, 0.3, 0.5} × {MCAR, MAR-topic, MNAR-ability} × {1PL, 2PL, MIRT, MC, Hybrid} × 5 seeds = **225 runs** per DGP. Every estimator sees the same data, mask and split.
 
 ```bash
 python -m src.main --experiment synthetic
@@ -75,7 +78,7 @@ python -m src.main --experiment synthetic
 
 ### Active selection
 
-Fixed budget B ∈ {500, 1000, 2000} observations; random vs Fisher-info on synthetic MCAR.
+Fixed budget B ∈ {500, 1000, 2000} observations; random vs Fisher-info on synthetic MCAR, 10 seeds, for 1PL and 2PL.
 
 ```bash
 python -m src.main --experiment active
@@ -83,16 +86,20 @@ python -m src.main --experiment active
 
 ### Metabench
 
-Estimators on real HCAI/metabench data (calibration + ranking stability only).
+Download `data.tgz` from [Zenodo record 12819251](https://zenodo.org/records/12819251) (620 MB) and extract `benchmark-data/arc.csv` to `data/metabench_raw/benchmark-data/arc.csv`.
 
 ```bash
-python -m src.main --experiment metabench
+python -m src.main --experiment metabench             # fully observed ARC, 3 seeds
+python -m src.main --experiment metabench_sparsified  # sparsified grid, 225 runs
 ```
 
-### Regenerate figures
+`--experiment metabench_hf` runs the HuggingFace variant, which the paper does not use.
+
+### Regenerate figures and tables
 
 ```bash
 python -m src.main --experiment figures
+python -m src.main --experiment numbers   # rewrites numbers.md
 ```
 
 ## Figure–script mapping
@@ -105,7 +112,8 @@ python -m src.main --experiment figures
 | fig4   | Reliability diagrams (ρ=0.1, MNAR) | `run_synthetic` → `fig_reliability` |
 | fig5   | Kendall τ with bootstrap CIs | `run_synthetic` → `fig_kendall_tau` |
 | fig6   | Active-selection learning curves | `run_active` → `fig_active_learning` |
-| fig7   | Metabench NLL + ranking stability | `run_metabench` → `fig_metabench` |
+| fig7   | Metabench NLL + ranking stability | `run_metabench_zenodo` → `fig_metabench` |
+| fig8, fig9 | Sparsified ARC: NLL and Kendall τ vs density | `run_metabench_sparsified` → `fig_metabench_sparsified_*` |
 
 ## Run on Modal
 

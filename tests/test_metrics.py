@@ -7,8 +7,12 @@ import pytest
 
 from src.data.missingness import mcar_mask
 from src.data.synthetic import generate_synthetic
+from src.estimators.irt_1pl import IRT1PL
 from src.estimators.matrix_completion import SoftImpute
-from src.metrics.calibration import brier_score, ece, nll, reliability_diagram_data
+from src.estimators.mirt import MIRT
+from src.metrics.calibration import (
+    brier_score, constant_nll, ece, nll, reliability_diagram_data,
+)
 from src.metrics.ranking import bootstrap_kendall_ci, kendall_tau, spearman_rho
 from src.metrics.recovery import ability_pearson_r, ability_rmse, item_param_rmse
 
@@ -55,6 +59,19 @@ class TestCalibration:
         pred = np.array([[1.0, 0.0, 1.0, 0.0]])
         mask = np.ones_like(R, dtype=bool)
         assert ece(R, pred, mask) == pytest.approx(0.0, abs=0.1)
+
+    def test_ece_counts_predictions_of_exactly_one(self):
+        """p == 1 belongs to the last bin; dropping it hid the worst errors."""
+        R = np.zeros((1, 4))
+        pred = np.ones((1, 4))
+        mask = np.ones_like(R, dtype=bool)
+        assert ece(R, pred, mask) == pytest.approx(1.0)
+        assert reliability_diagram_data(R, pred, mask)["bin_counts"].sum() == 4
+
+    def test_constant_nll_uses_training_mean(self):
+        R = np.array([[1.0, 0.0, 1.0, 0.0]])
+        train = np.array([[True, True, False, False]])
+        assert constant_nll(R, train, ~train) == pytest.approx(np.log(2))
 
     def test_reliability_diagram_bins(self):
         R = np.random.randint(0, 2, (50, 50)).astype(float)
@@ -104,10 +121,31 @@ class TestRanking:
         assert ci["ci_lower"] <= ci["tau"] <= ci["ci_upper"]
         assert len(ci["bootstrap_taus"]) == 50
 
-    def test_multidim_kendall_nonzero(self):
-        """MIRT-style multi-dim θ should yield non-trivial ranking."""
-        rng = np.random.RandomState(42)
-        theta_true = rng.randn(50, 3)
-        theta_est = theta_true + rng.randn(50, 3) * 0.3
-        tau = kendall_tau(theta_true, theta_est)
-        assert abs(tau) > 0.3, f"Multi-dim Kendall τ too low: {tau}"
+    def test_multidim_theta_rejected(self):
+        """A raw multi-dim θ has no direction, so ranking it is an error."""
+        theta = np.random.RandomState(0).randn(50, 3)
+        with pytest.raises(ValueError, match="ranking_scores"):
+            kendall_tau(theta[:, 0], theta)
+        with pytest.raises(ValueError, match="ranking_scores"):
+            bootstrap_kendall_ci(theta, theta[:, 0])
+
+    def test_mirt_ranking_invariant_to_sign_and_rotation(self):
+        data = generate_synthetic(n_models=60, n_items=80, latent_dim=1, seed=3)
+        est = MIRT(latent_dim=3, seed=3, max_iter=300, lr=0.05)
+        est.fit(data.R, np.ones_like(data.R, dtype=bool))
+        before = est.ranking_scores()
+        q, _ = np.linalg.qr(np.random.RandomState(1).randn(3, 3))
+        est._theta, est._a = -est._theta @ q, -est._a @ q
+        np.testing.assert_allclose(est.ranking_scores(), before, atol=1e-5)
+
+    @pytest.mark.parametrize("seed", range(5))
+    def test_mirt_ranking_has_correct_direction(self, seed):
+        data = generate_synthetic(n_models=60, n_items=80, latent_dim=1, seed=seed)
+        est = MIRT(latent_dim=3, seed=seed, max_iter=300, lr=0.05)
+        est.fit(data.R, np.ones_like(data.R, dtype=bool))
+        assert kendall_tau(data.ranking_scores(), est.ranking_scores()) > 0.5
+
+    def test_scalar_theta_ranked_directly(self):
+        data = generate_synthetic(n_models=30, n_items=40, latent_dim=1, seed=0)
+        est = IRT1PL(seed=0, max_iter=50).fit(data.R, np.ones_like(data.R, dtype=bool))
+        np.testing.assert_array_equal(est.ranking_scores(), est.theta)

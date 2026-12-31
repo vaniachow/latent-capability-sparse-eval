@@ -25,8 +25,10 @@ from ..estimators.irt_1pl import IRT1PL
 from ..estimators.irt_2pl import IRT2PL
 from ..estimators.matrix_completion import SoftImpute
 from ..estimators.mirt import MIRT
-from ..metrics.calibration import brier_score, ece, nll
-from ..metrics.ranking import bootstrap_kendall_ci, kendall_tau, spearman_rho
+from ..metrics.calibration import brier_score, constant_nll, ece, nll
+from ..metrics.ranking import (
+    bootstrap_kendall_ci, kendall_tau, observed_accuracy, spearman_rho,
+)
 from ..metrics.recovery import ability_pearson_r, ability_rmse, item_param_rmse
 
 logger = logging.getLogger(__name__)
@@ -38,7 +40,7 @@ N_SEEDS = 5
 
 N_MODELS = 100
 N_ITEMS = 200
-LATENT_DIM_DEFAULT = 1
+LATENT_DIM_DATA = 1  # same data for every estimator
 LATENT_DIM_MIRT = 3
 
 
@@ -87,9 +89,8 @@ def run_single(
     logger.info("Starting run: %s (dgp=%s)", run_id, dgp)
     t0 = time.time()
 
-    latent_dim = LATENT_DIM_MIRT if estimator_name == "MIRT" else LATENT_DIM_DEFAULT
     data = generate_synthetic(
-        n_models=n_models, n_items=n_items, latent_dim=latent_dim,
+        n_models=n_models, n_items=n_items, latent_dim=LATENT_DIM_DATA,
         seed=seed, dgp=dgp,
     )
 
@@ -109,7 +110,12 @@ def run_single(
         logger.error("run %s: NaN/Inf in predictions!", run_id)
         pred = np.nan_to_num(pred, nan=0.5, posinf=1.0, neginf=0.0)
 
-    use_procrustes = estimator_name == "MIRT"
+    # One score per model for both recovery and ranking.  Multi-dim truth is
+    # reduced to mean P(correct), z-scored so RMSE = 1 means "no information".
+    true_scores = data.ranking_scores()
+    if data.theta.ndim > 1:
+        true_scores = (true_scores - true_scores.mean()) / true_scores.std()
+    est_scores = est.ranking_scores()
 
     results = {
         "run_id": run_id,
@@ -118,19 +124,29 @@ def run_single(
         "density": density,
         "seed": seed,
         "dgp": dgp,
-        "ability_rmse": ability_rmse(data.theta, est.theta, procrustes=use_procrustes),
-        "ability_pearson_r": ability_pearson_r(data.theta, est.theta, procrustes=use_procrustes),
+        "ability_rmse": ability_rmse(true_scores, est_scores),
+        "ability_pearson_r": ability_pearson_r(true_scores, est_scores),
         "item_a_rmse": item_param_rmse(data.a, est.a) if data.a.shape == est.a.shape else np.nan,
-        "item_b_rmse": item_param_rmse(data.b, est.b),
+        "item_b_rmse": item_param_rmse(data.difficulties(), est.difficulties()),
         "test_nll": nll(data.R, pred, splits.test),
         "test_brier": brier_score(data.R, pred, splits.test),
         "test_ece": ece(data.R, pred, splits.test, n_bins=15),
-        "kendall_tau": kendall_tau(data.theta, est.theta),
-        "spearman_rho": spearman_rho(data.theta, est.theta),
+        "kendall_tau": kendall_tau(true_scores, est_scores),
+        # Same readout for every estimator, plus a no-model baseline
+        "kendall_tau_mean_prob": kendall_tau(true_scores, pred.mean(axis=1)),
+        "kendall_tau_train_acc": kendall_tau(
+            true_scores, observed_accuracy(data.R, splits.train),
+        ),
+        "spearman_rho": spearman_rho(true_scores, est_scores),
+        # Reference points: no-model baselines and the true probabilities
+        "ability_rmse_const": float(true_scores.std()),
+        "item_b_rmse_zero": item_param_rmse(data.difficulties(), np.zeros(n_items)),
+        "test_nll_const": constant_nll(data.R, splits.train, splits.test),
+        "test_nll_oracle": nll(data.R, data.P, splits.test),
         "elapsed_sec": time.time() - t0,
     }
 
-    ci = bootstrap_kendall_ci(data.theta, est.theta, n_resamples=200, seed=seed)
+    ci = bootstrap_kendall_ci(true_scores, est_scores, n_resamples=200, seed=seed)
     results["kendall_ci_lower"] = ci["ci_lower"]
     results["kendall_ci_upper"] = ci["ci_upper"]
 

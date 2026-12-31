@@ -20,8 +20,8 @@ from ..estimators.irt_1pl import IRT1PL
 from ..estimators.irt_2pl import IRT2PL
 from ..estimators.matrix_completion import SoftImpute
 from ..estimators.mirt import MIRT
-from ..metrics.calibration import brier_score, ece, nll
-from ..metrics.ranking import bootstrap_kendall_ci
+from ..metrics.calibration import brier_score, constant_nll, ece, nll
+from ..metrics.ranking import bootstrap_kendall_ci, kendall_tau, observed_accuracy
 
 logger = logging.getLogger(__name__)
 
@@ -42,19 +42,6 @@ def _build_estimator(name: str, seed: int = 0):
         return Hybrid(seed=seed, max_iter=1000, lr=0.02)
     else:
         raise ValueError(f"Unknown estimator: {name}")
-
-
-def _theta_to_scalar(est_theta: np.ndarray) -> np.ndarray:
-    """Reduce estimator theta to a 1-D score for ranking.
-
-    For MIRT (multidimensional theta), projects onto top PC of theta itself,
-    since Metabench has no ground truth to align against.
-    """
-    if est_theta.ndim == 1:
-        return est_theta
-    centered = est_theta - est_theta.mean(axis=0)
-    _, _, vt = np.linalg.svd(centered, full_matrices=False)
-    return centered @ vt[0]
 
 
 def run_metabench(
@@ -103,7 +90,7 @@ def run_metabench(
         pred = est.predict_proba()
         pred = np.nan_to_num(pred, nan=0.5, posinf=1.0, neginf=0.0)
 
-        est_scores = _theta_to_scalar(est.theta)
+        est_scores = est.ranking_scores()
         ci = bootstrap_kendall_ci(full_scores, est_scores, n_resamples=200, seed=seed)
 
         row = {
@@ -111,9 +98,15 @@ def run_metabench(
             "test_nll": nll(mb.R, pred, splits.test),
             "test_brier": brier_score(mb.R, pred, splits.test),
             "test_ece": ece(mb.R, pred, splits.test, n_bins=15),
+            "test_nll_const": constant_nll(mb.R, splits.train, splits.test),
             "kendall_tau_vs_full": ci["tau"],
             "kendall_ci_lower": ci["ci_lower"],
             "kendall_ci_upper": ci["ci_upper"],
+            # Same readout for every estimator, plus a no-model baseline
+            "kendall_tau_mean_prob": kendall_tau(full_scores, pred.mean(axis=1)),
+            "kendall_tau_train_acc": kendall_tau(
+                full_scores, observed_accuracy(mb.R, splits.train),
+            ),
             "elapsed_sec": time.time() - t0,
         }
         results.append(row)

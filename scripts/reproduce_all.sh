@@ -31,11 +31,12 @@ python -m src.main --experiment active
 echo ""
 
 echo "[4/5] Running Metabench experiment..."
-python -m src.main --experiment metabench || echo "  (Metabench skipped — requires HuggingFace dataset download)"
+python -m src.main --experiment metabench || echo "  (Metabench skipped — requires data/metabench_raw/benchmark-data/arc.csv from Zenodo; see README)"
 echo ""
 
 echo "[5/5] Generating all figures..."
 python -m src.main --experiment figures
+python -m src.main --experiment numbers
 echo ""
 
 END=$(date +%s)

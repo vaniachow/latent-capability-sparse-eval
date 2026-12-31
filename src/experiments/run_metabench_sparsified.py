@@ -27,8 +27,8 @@ from ..estimators.irt_1pl import IRT1PL
 from ..estimators.irt_2pl import IRT2PL
 from ..estimators.matrix_completion import SoftImpute
 from ..estimators.mirt import MIRT
-from ..metrics.calibration import brier_score, ece, nll
-from ..metrics.ranking import bootstrap_kendall_ci, kendall_tau
+from ..metrics.calibration import brier_score, constant_nll, ece, nll
+from ..metrics.ranking import bootstrap_kendall_ci, kendall_tau, observed_accuracy
 
 logger = logging.getLogger(__name__)
 
@@ -61,14 +61,6 @@ def _build_estimator(name: str, seed: int):
         return Hybrid(seed=seed, max_iter=1000, lr=0.02)
     else:
         raise ValueError(f"Unknown estimator: {name}")
-
-
-def _theta_to_scalar(est_theta: np.ndarray) -> np.ndarray:
-    if est_theta.ndim == 1:
-        return est_theta
-    centered = est_theta - est_theta.mean(axis=0)
-    _, _, vt = np.linalg.svd(centered, full_matrices=False)
-    return centered @ vt[0]
 
 
 def _make_mask(mechanism: str, R: np.ndarray, density: float,
@@ -127,7 +119,7 @@ def run_single(
     pred = est.predict_proba()
     pred = np.nan_to_num(pred, nan=0.5, posinf=1.0, neginf=0.0)
 
-    est_scores = _theta_to_scalar(est.theta)
+    est_scores = est.ranking_scores()
     ci = bootstrap_kendall_ci(full_rank_scores, est_scores,
                               n_resamples=200, seed=seed)
 
@@ -140,9 +132,15 @@ def run_single(
         "test_nll": nll(R, pred, splits.test),
         "test_brier": brier_score(R, pred, splits.test),
         "test_ece": ece(R, pred, splits.test, n_bins=15),
+        "test_nll_const": constant_nll(R, splits.train, splits.test),
         "kendall_tau": ci["tau"],
         "kendall_ci_lower": ci["ci_lower"],
         "kendall_ci_upper": ci["ci_upper"],
+        # Same readout for every estimator, plus a no-model baseline
+        "kendall_tau_mean_prob": kendall_tau(full_rank_scores, pred.mean(axis=1)),
+        "kendall_tau_train_acc": kendall_tau(
+            full_rank_scores, observed_accuracy(R, splits.train),
+        ),
         "elapsed_sec": time.time() - t0,
     }
 
@@ -160,6 +158,7 @@ def run_full_grid(
     output_dir: str = "results/metabench_sparsified",
     n_workers: int | None = None,
     max_models: int = 500,
+    estimators: list[str] | None = None,
 ) -> pd.DataFrame:
     """Run the full sparsified-ARC experiment grid (225 configs).
 
@@ -171,6 +170,8 @@ def run_full_grid(
         Parallel workers. Defaults to cpu_count - 1.
     max_models : int
         Subsample models for tractability.
+    estimators : list[str], optional
+        Subset to run (default: all).  Hybrid dominates the runtime.
 
     Returns
     -------
@@ -203,7 +204,7 @@ def run_full_grid(
     _init_worker(arc_data)
 
     seeds = list(range(N_SEEDS))
-    configs = list(itertools.product(DENSITIES, MECHANISMS, ESTIMATOR_NAMES, seeds))
+    configs = list(itertools.product(DENSITIES, MECHANISMS, estimators or ESTIMATOR_NAMES, seeds))
     logger.info("ARC sparsified grid: %d configurations, %d workers", len(configs), n_workers)
 
     all_results = []

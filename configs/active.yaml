@@ -7,7 +7,8 @@ experiment:
   n_items: 200
   budgets: [500, 1000, 2000]
   batch_size: 100
-  seed: 0
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  estimators: [1PL, 2PL]
   output_dir: results/active
 
 estimator:

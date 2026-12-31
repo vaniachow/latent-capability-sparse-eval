@@ -41,6 +41,18 @@ def brier_score(
     return float(np.mean((pred[mask] - R[mask]) ** 2))
 
 
+def _in_bin(p: np.ndarray, lo: float, hi: float) -> np.ndarray:
+    """Membership of [lo, hi); the last bin also includes p == 1."""
+    return (p >= lo) & ((p < hi) | (hi >= 1.0))
+
+
+def constant_nll(
+    R: np.ndarray, train_mask: np.ndarray, test_mask: np.ndarray
+) -> float:
+    """NLL of predicting the training-set mean everywhere (no-model baseline)."""
+    return nll(R, np.full(R.shape, R[train_mask].mean()), test_mask)
+
+
 def ece(
     R: np.ndarray,
     pred: np.ndarray,
@@ -71,7 +83,7 @@ def ece(
     total = len(p)
 
     for lo, hi in zip(bin_edges[:-1], bin_edges[1:]):
-        in_bin = (p >= lo) & (p < hi)
+        in_bin = _in_bin(p, lo, hi)
         if not in_bin.any():
             continue
         bin_size = in_bin.sum()
@@ -104,7 +116,7 @@ def reliability_diagram_data(
     counts = []
 
     for lo, hi in zip(bin_edges[:-1], bin_edges[1:]):
-        in_bin = (p >= lo) & (p < hi)
+        in_bin = _in_bin(p, lo, hi)
         mid = (lo + hi) / 2
         midpoints.append(mid)
         if in_bin.sum() == 0:

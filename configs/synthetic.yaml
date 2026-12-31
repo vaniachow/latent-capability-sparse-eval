@@ -14,7 +14,6 @@ experiment:
 
 data:
   latent_dim: 1
-  latent_dim_mirt: 3
   n_topics: 5
   a_log_std: 0.3
 
@@ -23,6 +22,7 @@ estimator:
   lr: 0.05
   tol: 1.0e-6
   weight_decay: 1.0e-3
+  mirt_latent_dim: 3
 
 splits:
   val_frac: 0.1

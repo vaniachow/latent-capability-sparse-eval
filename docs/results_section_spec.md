@@ -25,19 +25,21 @@ Use this with `numbers.md` (repo root) for pre-aggregated means ± std; use parq
 | `mechanism` | `mcar`, `mar_topic`, `mnar_ability` |
 | `estimator` | `1PL`, `2PL`, `MIRT`, `MC`, `Hybrid` |
 | `seed` | 0–4 |
-| `ability_rmse` | vs ground-truth θ (scalar alignment for 1D; Procrustes for MIRT) |
-| `item_b_rmse` | vs ground-truth item difficulty **b** |
+| `ability_rmse` | vs ground-truth θ after affine alignment; MIRT and MC use mean predicted P(correct) as their scalar ability |
+| `item_b_rmse` | vs ground-truth item difficulty (b/a on the generator’s slope-intercept form) |
 | `item_a_rmse` | vs **a** when shapes match; else NaN for some cells |
 | `test_nll`, `test_brier`, `test_ece` | held-out test split |
 | `kendall_tau`, `spearman_rho` | vs ground-truth ability ranking |
 | `kendall_ci_lower`, `kendall_ci_upper` | bootstrap CIs (200 resamples) |
+| `*_const`, `*_zero`, `kendall_tau_train_acc` | no-model baselines |
+| `test_nll_oracle` | NLL of the true probabilities |
 
 **Aggregates:** group by (`density`, `mechanism`, `estimator`) → mean ± std over `seed`.
 
 **Narrative hooks (verify in `numbers.md`):**
 - **NLL / calibration:** 1PL typically lowest NLL across ρ and mechanisms; MIRT often high NLL / ECE on sparse IRT data.
-- **Ability RMSE:** 1PL best or competitive; MIRT poor RMSE (rotation / misspec vs 1D truth).
-- **Kendall τ:** 1PL strong; MIRT weak or unstable (sign can flip by cell).
+- **Ability RMSE:** 1PL best or competitive; MIRT worst at ρ=0.1, much closer by ρ=0.5 (it now sees the same 1D data as the others).
+- **Kendall τ:** 1PL strong; MIRT improves steeply with ρ but stays below plain training accuracy.
 - **MNAR-ability** (`mnar_ability`): hardest regime; contrast MCAR vs MAR-topic vs MNAR within same ρ.
 
 **Individual run files (if needed):** `results/synthetic_irt/*.parquet` — same schema as summary rows.
@@ -54,11 +56,11 @@ Use this with `numbers.md` (repo root) for pre-aggregated means ± std; use parq
 
 **Data source:** `results/synthetic_lowrank/summary.parquet` (225 rows).
 
-**Same columns as 6.1.** Ground-truth **θ** is 5D (stored as matrix); scalar estimators use **PCA-1 alignment** for RMSE / ranking metrics in code — worth one sentence in text so reviewers don’t think you’re comparing incompatible dimensions naively.
+**Same columns as 6.1.** Ground-truth **θ** is 5D (stored as matrix); models are therefore scored by their true **mean P(correct)**, z-scored, for RMSE and ranking — worth one sentence in text.
 
 **Narrative hooks:**
 - At **ρ=0.5, MCAR**, compare **all five** `test_nll` means (headline list in `numbers.md`).
-- Lowrank: Kendall τ often near 0 or noisy for non-MIRT estimators (inherent unidentifiability of scalar vs rank-5).
+- Lowrank: every estimator’s NLL is worse than a coin flip (0.693) in every cell; say so rather than ranking “winners”.
 
 ---
 
@@ -74,6 +76,7 @@ Use this with `numbers.md` (repo root) for pre-aggregated means ± std; use parq
 
 | Column | Meaning |
 |--------|--------|
+| `estimator`, `seed` | 1PL (primary) and 2PL; 10 seeds |
 | `policy` | `random` or `fisher` |
 | `n_observed` | budget along curve (note: may not hit exactly 500/1000/2000 — see `numbers.md`) |
 | `ability_rmse` | vs synthetic ground truth after each acquisition step |
@@ -81,7 +84,7 @@ Use this with `numbers.md` (repo root) for pre-aggregated means ± std; use parq
 
 **Headline for abstract:** at **n_observed = 2000**, compare random vs Fisher RMSE (`numbers.md`).
 
-**Caveat for text:** Fisher underperformed random in this run — tie to **§7.4** (CAT / noisy Fisher / local minima); don’t over-claim without pointing to implementation.
+**Caveat for text:** Fisher is worse than random for 1PL on every seed, and indistinguishable from random for 2PL. Item parameters are learned on the fly here, not pre-calibrated as in CAT — tie to **§7.4**.
 
 ---
 
@@ -105,7 +108,7 @@ Rows: 5 estimators × **3 seeds** (split RNG); aggregate mean ± std over `seed`
 | `kendall_tau_vs_full` | vs full-matrix row-mean ranking |
 | `kendall_ci_lower`, `kendall_ci_upper` | bootstrap CIs |
 
-**Headline pattern:** **MIRT** best **NLL**; **1PL** best **τ** vs full-data ranking; MIRT τ can be **negative** (scalar projection of multidimensional θ misaligned with raw-accuracy ranking).
+**Headline pattern:** **MIRT** best **NLL**; **1PL** best **τ** vs full-data ranking. Plain training accuracy already reaches τ ≈ 0.95 here, so this is a weak ranking test.
 
 ### 6.4b Sparsified ARC (matched grid to synthetic)
 
@@ -152,7 +155,7 @@ Contains: headline bullets + full markdown tables (mean ± std) for synthetic IR
 
 ## Hypotheses pointer (for Results cross-refs only)
 
-Pre-registered H1–H3 live in the course pre-analysis plan PDF in-repo; **Results** should state support / contradiction with **one sentence each** and defer nuance to **Discussion §7.3**. Your outline already assumes: H1 confirmed, H2/H3 inverted — **still verify** against `numbers.md` before locking wording.
+Pre-registered H1–H3 live in the course pre-analysis plan PDF in-repo; **Results** should state support / contradiction with **one sentence each** and defer nuance to **Discussion §7.3**. Your outline already assumes: H1 confirmed, H2/H3 inverted — these predate the corrected results, so **re-verify** against `numbers.md` before locking wording.
 
 ---
 
@@ -160,7 +163,7 @@ Pre-registered H1–H3 live in the course pre-analysis plan PDF in-repo; **Resul
 
 - Say **“MAR-by-difficulty (proxy for MAR-by-topic)”** for ARC sparsified, not “MAR-topic.”
 - Say **“fully observed before sparsification”** for ARC; artificial masks are for **matched-density** comparison to synthetic grid, not a claim about natural sparsity on Zenodo ARC.
-- **MIRT τ on Metabench:** interpret cautiously (identifiability / projection); point to Discussion.
+- **MIRT and MC τ:** state that they are ranked by mean predicted P(correct). Earlier drafts used the first principal component (MIRT) or singular vector (MC); the former’s sign is arbitrary, which produced the old negative τ.
 
 ---
 

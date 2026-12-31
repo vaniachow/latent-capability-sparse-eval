@@ -110,6 +110,19 @@ class TestMIRT:
         assert np.all(np.isfinite(est.predict_proba()))
 
 
+class TestDifficulties:
+    def test_generator_difficulty_is_where_p_is_half(self, toy_data):
+        logit = toy_data.a * toy_data.difficulties() - toy_data.b
+        np.testing.assert_allclose(logit, 0, atol=1e-10)
+
+    def test_mirt_difficulty_is_where_p_is_half(self, toy_data_3d, full_mask):
+        """Moving d along the item's own direction reaches logit 0."""
+        est = MIRT(latent_dim=3, seed=1, max_iter=100).fit(toy_data_3d.R, full_mask)
+        unit = est.a / np.linalg.norm(est.a, axis=1, keepdims=True)
+        point = est.difficulties()[:, None] * unit
+        np.testing.assert_allclose((est.a * point).sum(axis=1), est.b, atol=1e-4)
+
+
 class TestSoftImpute:
     def test_shape(self, toy_data, full_mask):
         est = SoftImpute(ranks=[5], seed=42)

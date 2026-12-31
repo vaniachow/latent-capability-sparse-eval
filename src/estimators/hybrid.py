@@ -21,9 +21,10 @@ class Hybrid(Estimator):
 
     The objective is::
 
-        L = BCE(σ(a(θ−b)), y)  +  λ · ||R − σ(a(θ−b))||_*
+        L = BCE(σ(a(θ−b)), y)  +  λ · ||M ⊙ (R − σ(a(θ−b)))||_* / |M|
 
-    where ||·||_* is the nuclear norm (sum of singular values).
+    where ||·||_* is the nuclear norm (sum of singular values) and M is the
+    training mask.  The penalty acts on observed residuals, not on the logits.
     λ is tuned on validation data if a val_mask is provided.
 
     Parameters

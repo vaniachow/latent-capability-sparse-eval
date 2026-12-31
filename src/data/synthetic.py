@@ -24,7 +24,7 @@ class SyntheticData:
     a : np.ndarray
         Ground-truth discriminations, (n_items,) or (n_items, latent_dim).
     b : np.ndarray, shape (n_items,)
-        Ground-truth difficulties.
+        Ground-truth intercepts in logit = aᵀθ − b; see ``difficulties()``.
     topics : np.ndarray, shape (n_items,)
         Integer topic labels in {0, …, n_topics-1}.
     P : np.ndarray, shape (n_models, n_items)
@@ -40,6 +40,25 @@ class SyntheticData:
     topics: np.ndarray
     P: np.ndarray
     dgp: str = "irt"
+
+    def ranking_scores(self) -> np.ndarray:
+        """True 1-D score per model, higher = more able.
+
+        Multidimensional theta has no inherent order, so models are ranked by
+        their true mean P(correct); see ``Estimator.ranking_scores``.
+        """
+        if self.theta.ndim == 1:
+            return self.theta
+        return self.P.mean(axis=1)
+
+    def difficulties(self) -> np.ndarray:
+        """True item difficulty on the estimators' scale.
+
+        The generator's ``b`` is an intercept (logit = aᵀθ − b), so difficulty
+        is b/a, or b/||a|| when a is multidimensional.
+        """
+        scale = self.a if self.a.ndim == 1 else np.linalg.norm(self.a, axis=1)
+        return self.b / scale
 
 
 def generate_synthetic(

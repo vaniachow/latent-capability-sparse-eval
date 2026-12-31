@@ -15,12 +15,10 @@ def kendall_tau(
 ) -> float:
     """Kendall's τ between true and estimated ability rankings.
 
-    For multidimensional θ̂, projects onto the top right singular vector
-    of θ_true to obtain a scalar ranking, so the comparison is against
-    the direction of maximum variance in the ground truth.
+    Both inputs must be 1-D scores where higher means more able.
     """
-    t = _to_1d(theta_true)
-    e = _to_1d_aligned(theta_est, theta_true)
+    t = _check_1d(theta_true, "theta_true")
+    e = _check_1d(theta_est, "theta_est")
     tau, _ = kendalltau(t, e)
     return float(tau)
 
@@ -29,10 +27,17 @@ def spearman_rho(
     theta_true: np.ndarray, theta_est: np.ndarray
 ) -> float:
     """Spearman's ρ between true and estimated ability rankings."""
-    t = _to_1d(theta_true)
-    e = _to_1d_aligned(theta_est, theta_true)
+    t = _check_1d(theta_true, "theta_true")
+    e = _check_1d(theta_est, "theta_est")
     rho, _ = spearmanr(t, e)
     return float(rho)
+
+
+def observed_accuracy(R: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """Per-model accuracy over observed cells (global mean if none)."""
+    n = mask.sum(axis=1)
+    acc = (R * mask).sum(axis=1) / np.maximum(n, 1)
+    return np.where(n > 0, acc, R[mask].mean())
 
 
 def bootstrap_kendall_ci(
@@ -60,8 +65,8 @@ def bootstrap_kendall_ci(
     dict with keys 'tau', 'ci_lower', 'ci_upper', 'bootstrap_taus'.
     """
     rng = np.random.RandomState(seed)
-    t = _to_1d(theta_true)
-    e = _to_1d_aligned(theta_est, theta_true)
+    t = _check_1d(theta_true, "theta_true")
+    e = _check_1d(theta_est, "theta_est")
     n = len(t)
 
     taus = np.empty(n_resamples)
@@ -87,37 +92,16 @@ def bootstrap_kendall_ci(
     }
 
 
-def _to_1d(x: np.ndarray) -> np.ndarray:
-    """Reduce to 1D: identity for vectors, PCA-1 for matrices."""
-    if x.ndim == 1:
-        return x
-    # Top principal component
-    x_centered = x - x.mean(axis=0)
-    _, _, vt = np.linalg.svd(x_centered, full_matrices=False)
-    return x_centered @ vt[0]
+def _check_1d(x: np.ndarray, name: str) -> np.ndarray:
+    """Reject multidimensional abilities, which have no inherent order.
 
-
-def _to_1d_aligned(
-    theta_est: np.ndarray, theta_true: np.ndarray
-) -> np.ndarray:
-    """Project multidimensional θ̂ onto a scalar aligned with θ_true.
-
-    If θ_true is multidimensional and same width as θ̂, projects θ̂ onto
-    the top right singular vector of θ_true.  If dimensions differ (e.g.
-    MIRT d=3 vs lowrank d=5), falls back to PCA-1 of θ̂ itself.
-    If θ_true is 1-D, also falls back to PCA-1 of θ̂.
+    Projecting them (e.g. onto PC1) gives a score with an arbitrary sign.
+    Pass ``Estimator.ranking_scores()`` or ``SyntheticData.ranking_scores()``.
     """
-    if theta_est.ndim == 1:
-        return theta_est
-
-    if (
-        theta_true.ndim >= 2
-        and theta_true.shape[1] > 1
-        and theta_true.shape[1] == theta_est.shape[1]
-    ):
-        true_centered = theta_true - theta_true.mean(axis=0)
-        _, _, vt = np.linalg.svd(true_centered, full_matrices=False)
-        return theta_est @ vt[0]
-
-    # Dimension mismatch or θ_true is 1-D — use PCA-1 of θ̂ itself
-    return _to_1d(theta_est)
+    x = np.asarray(x)
+    if x.ndim != 1:
+        raise ValueError(
+            f"{name} must be 1-D to define a ranking, got shape {x.shape}; "
+            "use ranking_scores()."
+        )
+    return x

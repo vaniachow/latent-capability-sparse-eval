@@ -112,6 +112,10 @@ class SoftImpute(Estimator):
         self._b = -Z.mean(axis=0)
         self._a = np.ones(m, dtype=np.float32)
 
+    def ranking_scores(self) -> np.ndarray:
+        # theta is a singular-vector loading (arbitrary sign), not an ability
+        return self.predict_proba().mean(axis=1)
+
     def predict_proba(self) -> np.ndarray:
         return np.clip(self._Z, 0.0, 1.0)
 
@@ -178,6 +182,10 @@ class AltMin(Estimator):
         self._b = -Z.mean(axis=0)
         self._a = np.ones(m, dtype=np.float32)
         return self
+
+    def ranking_scores(self) -> np.ndarray:
+        # theta is a singular-vector loading (arbitrary sign), not an ability
+        return self.predict_proba().mean(axis=1)
 
     def predict_proba(self) -> np.ndarray:
         return np.clip(self._Z, 0.0, 1.0)

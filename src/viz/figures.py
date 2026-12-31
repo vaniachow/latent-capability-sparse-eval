@@ -22,6 +22,10 @@ logger = logging.getLogger(__name__)
 
 FIGDIR = Path("figures")
 
+# Fixed order: without it each facet assigns colours by order of appearance,
+# so one legend cannot describe all panels.
+ESTIMATOR_ORDER = ["1PL", "2PL", "MIRT", "MC", "Hybrid"]
+
 STYLE_KWARGS = dict(
     font_scale=1.2,
     style="whitegrid",
@@ -57,7 +61,9 @@ def fig_ability_rmse(df: pd.DataFrame, suffix: str = "") -> None:
     )
     g.map_dataframe(
         sns.lineplot, x="density", y="ability_rmse",
-        hue="estimator", style="estimator", markers=True, errorbar="sd",
+        hue="estimator", hue_order=ESTIMATOR_ORDER,
+        style="estimator", style_order=ESTIMATOR_ORDER,
+        markers=True, errorbar="sd",
     )
     g.add_legend(title="Estimator")
     g.set_axis_labels("Observation density ρ", "Ability RMSE")
@@ -78,7 +84,9 @@ def fig_item_rmse(df: pd.DataFrame, suffix: str = "") -> None:
     )
     g.map_dataframe(
         sns.lineplot, x="density", y="item_b_rmse",
-        hue="estimator", style="estimator", markers=True, errorbar="sd",
+        hue="estimator", hue_order=ESTIMATOR_ORDER,
+        style="estimator", style_order=ESTIMATOR_ORDER,
+        markers=True, errorbar="sd",
     )
     g.add_legend(title="Estimator")
     g.set_axis_labels("Observation density ρ", "Item difficulty RMSE")
@@ -100,9 +108,14 @@ def fig_nll_ece(df: pd.DataFrame, suffix: str = "") -> None:
     ):
         agg = df.groupby(["density", "mechanism", "estimator"])[metric].mean().reset_index()
         sns.barplot(
-            data=agg, x="density", y=metric, hue="estimator", ax=ax,
-            errorbar=None,
+            data=agg, x="density", y=metric, hue="estimator", hue_order=ESTIMATOR_ORDER,
+            ax=ax, errorbar=None,
         )
+        if metric == "test_nll" and "test_nll_const" in df:
+            ax.axhline(
+                df["test_nll_const"].mean(), color="k", ls="--", lw=1,
+                label="Constant prediction",
+            )
         ax.set_title(title)
         ax.set_xlabel("Observation density ρ")
         ax.set_ylabel(title)
@@ -163,7 +176,7 @@ def fig_kendall_tau(df: pd.DataFrame, suffix: str = "") -> None:
     ).reset_index()
 
     fig, ax = plt.subplots(figsize=(8, 5))
-    estimators = agg["estimator"].unique()
+    estimators = [e for e in ESTIMATOR_ORDER if e in set(agg["estimator"])]
     offsets = np.linspace(-0.02, 0.02, len(estimators))
 
     for est, off in zip(estimators, offsets):
@@ -189,15 +202,22 @@ def fig_kendall_tau(df: pd.DataFrame, suffix: str = "") -> None:
 def fig_active_learning(df: pd.DataFrame) -> None:
     """Active-selection learning curves: ability RMSE vs observations."""
     _setup()
-    fig, ax = plt.subplots(figsize=(7, 5))
-    sns.lineplot(
-        data=df, x="n_observed", y="ability_rmse",
-        hue="policy", style="policy", markers=True, ax=ax,
+    estimators = [e for e in ESTIMATOR_ORDER if e in set(df["estimator"])]
+    fig, axes = plt.subplots(
+        1, len(estimators), figsize=(6 * len(estimators), 4.5),
+        sharey=True, squeeze=False,
     )
-    ax.set_xlabel("Number of observations")
-    ax.set_ylabel("Ability RMSE")
-    ax.set_title("Active selection: Random vs Fisher")
-    ax.legend(title="Policy")
+    # Seeds start from slightly different counts, so average by step
+    df = df.assign(n_mean=df.groupby(["estimator", "step"])["n_observed"].transform("mean"))
+    for ax, est in zip(axes[0], estimators):
+        sns.lineplot(
+            data=df[df["estimator"] == est], x="n_mean", y="ability_rmse",
+            hue="policy", style="policy", markers=True, errorbar="sd", ax=ax,
+        )
+        ax.set_xlabel("Number of observations")
+        ax.set_ylabel("Ability RMSE")
+        ax.set_title(f"{est}: random vs Fisher (mean ± SD over seeds)")
+        ax.legend(title="Policy")
     fig.tight_layout()
     _save(fig, "fig6_active_learning_curves")
 
@@ -216,12 +236,12 @@ def fig_metabench(df: pd.DataFrame) -> None:
 
     fig, axes = plt.subplots(1, 2, figsize=(12, 5))
 
-    sns.barplot(data=df_valid, x="estimator", y="test_nll", ax=axes[0])
+    sns.barplot(data=df_valid, x="estimator", y="test_nll", order=ESTIMATOR_ORDER, ax=axes[0])
     axes[0].set_title("Held-out NLL")
     axes[0].set_ylabel("NLL")
 
     if "kendall_tau_vs_full" in df_valid.columns:
-        sns.barplot(data=df_valid, x="estimator", y="kendall_tau_vs_full", ax=axes[1])
+        sns.barplot(data=df_valid, x="estimator", y="kendall_tau_vs_full", order=ESTIMATOR_ORDER, ax=axes[1])
         axes[1].set_title("Kendall τ vs full-data ranking")
         axes[1].set_ylabel("Kendall τ")
 
@@ -243,7 +263,9 @@ def fig_metabench_sparsified_nll(df: pd.DataFrame) -> None:
     )
     g.map_dataframe(
         sns.lineplot, x="density", y="test_nll",
-        hue="estimator", style="estimator", markers=True, errorbar="sd",
+        hue="estimator", hue_order=ESTIMATOR_ORDER,
+        style="estimator", style_order=ESTIMATOR_ORDER,
+        markers=True, errorbar="sd",
     )
     g.add_legend(title="Estimator")
     g.set_axis_labels("Observation density ρ", "Held-out NLL")
@@ -265,7 +287,7 @@ def fig_metabench_sparsified_tau(df: pd.DataFrame) -> None:
     ).reset_index()
 
     fig, ax = plt.subplots(figsize=(8, 5))
-    estimators = agg["estimator"].unique()
+    estimators = [e for e in ESTIMATOR_ORDER if e in set(agg["estimator"])]
     offsets = np.linspace(-0.02, 0.02, len(estimators))
 
     for est, off in zip(estimators, offsets):
