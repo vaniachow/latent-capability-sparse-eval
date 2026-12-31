@@ -163,5 +163,5 @@ Tests verify: output shapes, gradient determinism, RMSE sanity thresholds on a 1
 - `requirements.txt` has pinned dependency versions
 - Convergence failures are logged explicitly (never silently excluded)
 - Results persisted as `.parquet` files in `results/`
-- The committed `numbers.md`, `results/` (except the legacy `results/synthetic/`) and suffixed/ARC/active figures all come from one run with the pinned versions on Python 3.12 (Apple M5 Pro, 13 min in total with 12–14 workers)
+- The committed `numbers.md`, `results/` and figures all come from one run with the pinned versions on Python 3.12 (Apple M5 Pro, 13 min in total with 12–14 workers)
 - 2PL and Hybrid results on sparse synthetic data vary with library versions, item difficulty RMSE most of all; compare them only within one environment
